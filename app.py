@@ -6,7 +6,6 @@ import json
 import os
 import plotly.graph_objects as go
 import pandas as pd
-from indobenchmark import IndoNLGTokenizer 
 
 st.set_page_config(
     page_title="Peringkasan Berita Indonesia",
@@ -16,7 +15,7 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-.judul { text-align:center; font-size:26px; font-weight:bold; color:#5B7FA6; margin-bottom:4px; }
+.judul { text-align:center; font-size:26px; font-weight:bold; color:#1f3d7a; margin-bottom:4px; }
 .subjudul { text-align:center; font-size:13px; color:#666; margin-bottom:16px; }
 .kotak-hasil {
     background:#f0f7f0; border-left:5px solid #2e7d32;
@@ -39,30 +38,30 @@ st.markdown("---")
 # DAFTAR 10 MODEL — sesuaikan nama repo dengan yang Anda upload
 # ================================================================
 MODELS = {
-    "Model 1  — LR=5e-6, BS=4": "Lyenseptryanti/indobart-lr5e6-bs4",
-    "Model 2  — LR=1e-5, BS=4 [Terbaik]": "Lyenseptryanti/indobart-lr1e5-bs4",
-    "Model 3  — LR=5e-5, BS=4": "Lyenseptryanti/indobart-lr5e5-bs4",
-    "Model 4  — LR=1e-4, BS=4": "Lyenseptryanti/indobart-lr1e4-bs4",
-    "Model 5  — LR=1e-3, BS=4":  "Lyenseptryanti/indobart-lr1e3-bs4",
-    "Model 6  — LR=5e-6, BS=8": "Lyenseptryanti/indobart-lr5e6-bs8",
-    "Model 7  — LR=1e-5, BS=8": "Lyenseptryanti/indobart-lr1e5-bs8",
-    "Model 8  — LR=5e-5, BS=8": "Lyenseptryanti/indobart-lr5e5-bs8",
-    "Model 9  — LR=1e-4, BS=8": "Lyenseptryanti/indobart-lr1e4-bs8",
-    "Model 10 — LR=1e-3, BS=8":  "Lyenseptryanti/indobart-lr1e3-bs8",
+    "Model 1  — LR=5e-6, BS=4  | ROUGE-L F1: 69.20%": "Lyenseptryanti/indobart-lr5e6-bs4",
+    "Model 2  — LR=1e-5, BS=4  | ROUGE-L F1: 69.73%  [Terbaik]": "Lyenseptryanti/indobart-lr1e5-bs4",
+    "Model 3  — LR=5e-5, BS=4  | ROUGE-L F1: 69.24%": "Lyenseptryanti/indobart-lr5e5-bs4",
+    "Model 4  — LR=1e-4, BS=4  | ROUGE-L F1: 55.86%": "Lyenseptryanti/indobart-lr1e4-bs4",
+    "Model 5  — LR=1e-3, BS=4  | ROUGE-L F1: 6.19%":  "Lyenseptryanti/indobart-lr1e3-bs4",
+    "Model 6  — LR=5e-6, BS=8  | ROUGE-L F1: 69.14%": "Lyenseptryanti/indobart-lr5e6-bs8",
+    "Model 7  — LR=1e-5, BS=8  | ROUGE-L F1: 69.04%": "Lyenseptryanti/indobart-lr1e5-bs8",
+    "Model 8  — LR=5e-5, BS=8  | ROUGE-L F1: 68.80%": "Lyenseptryanti/indobart-lr5e5-bs8",
+    "Model 9  — LR=1e-4, BS=8  | ROUGE-L F1: 59.37%": "Lyenseptryanti/indobart-lr1e4-bs8",
+    "Model 10 — LR=1e-3, BS=8  | ROUGE-L F1: 9.50%":  "Lyenseptryanti/indobart-lr1e3-bs8",
 }
 
 # Skor F1 hasil training untuk grafik perbandingan
 SKOR_TRAINING = {
-    "M1\n5e-6/BS4":  {"R1":72.21,"R2":65.15,"RL":69.20},
-    "M2\n1e-5/BS4":  {"R1":72.63,"R2":65.68,"RL":69.68},
-    "M3\n5e-5/BS4":  {"R1":71.95,"R2":64.79,"RL":68.95},
-    "M4\n1e-4/BS4":  {"R1":70.98,"R2":63.40,"RL":67.82},
-    "M5\n1e-3/BS4":  {"R1":2.62, "R2":0.37, "RL":2.18},
-    "M6\n5e-6/BS8":  {"R1":72.15,"R2":65.04,"RL":69.14},
-    "M7\n1e-5/BS8":  {"R1":72.11,"R2":64.90,"RL":69.04},
-    "M8\n5e-5/BS8":  {"R1":72.04,"R2":64.88,"RL":68.96},
-    "M9\n1e-4/BS8":  {"R1":71.66,"R2":64.45,"RL":68.62},
-    "M10\n1e-3/BS8": {"R1":13.38,"R2":2.21, "RL":9.37},
+    "M1\n5e-6/BS4": {"R1":72.21,"R2":65.15,"RL":69.20},
+    "M2\n1e-5/BS4": {"R1":72.70,"R2":65.74,"RL":69.73},
+    "M3\n5e-5/BS4": {"R1":72.26,"R2":65.06,"RL":69.24},
+    "M4\n1e-4/BS4": {"R1":59.01,"R2":51.90,"RL":55.86},
+    "M5\n1e-3/BS4": {"R1":8.40,"R2":0.56,"RL":6.19},
+    "M6\n5e-6/BS8": {"R1":72.15,"R2":65.04,"RL":69.14},
+    "M7\n1e-5/BS8": {"R1":72.11,"R2":64.90,"RL":69.04},
+    "M8\n5e-5/BS8": {"R1":71.84,"R2":64.27,"RL":68.80},
+    "M9\n1e-4/BS8": {"R1":62.74,"R2":55.23,"RL":59.37},
+    "M10\n1e-3/BS8": {"R1":14.40,"R2":2.97,"RL":9.50},
 }
 
 # ── Deteksi kategori otomatis ─────────────────────────────────────
@@ -82,32 +81,41 @@ def deteksi_kategori(teks):
     return best if skor[best] > 0 else "Tajuk Utama"
 
 # ── Load model (cache agar tidak reload setiap klik) ─────────────
-@st.cache_resource(show_spinner=False, max_entries=1)
+@st.cache_resource(show_spinner=False)
 def load_model(model_id):
-    tok = IndoNLGTokenizer.from_pretrained("indobenchmark/indobart-v2")
+    tok = AutoTokenizer.from_pretrained(model_id)
     mdl = AutoModelForSeq2SeqLM.from_pretrained(model_id, torch_dtype=torch.float32)
     mdl.eval()
     return tok, mdl
 
-# ── Load data uji IndoSum dari file CSV (article, summary, category) ─
-NAMA_FILE_DATA = "indosum_test01.csv"
-
+# ── Load data uji IndoSum dari file JSONL ─────────────────────────
 @st.cache_data
 def load_test_data():
-    if not os.path.exists(NAMA_FILE_DATA):
+    path = "test.01.jsonl"
+    if not os.path.exists(path):
         return []
-    df = pd.read_csv(NAMA_FILE_DATA)
-    df = df.dropna(subset=["article", "summary"])
     data = []
-    for _, row in df.iterrows():
-        article = str(row["article"]).strip()
-        summary = str(row["summary"]).strip()
-        if article and summary:
-            data.append({
-                "article":  article,
-                "summary":  summary,
-                "category": str(row.get("category", "")).strip(),
-            })
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            item = json.loads(line)
+            paragraphs = item.get("paragraphs", [])
+            if paragraphs and isinstance(paragraphs[0], list):
+                article = " ".join(" ".join(s) for p in paragraphs for s in p) \
+                          if isinstance(paragraphs[0][0], list) \
+                          else " ".join(" ".join(p) for p in paragraphs)
+            else:
+                article = " ".join(paragraphs)
+            summary_raw = item.get("summary", [])
+            summary = " ".join(summary_raw) if isinstance(summary_raw, list) else str(summary_raw)
+            if article.strip() and summary.strip():
+                data.append({
+                    "article":  article.strip(),
+                    "summary":  summary.strip(),
+                    "category": item.get("category", ""),
+                })
     return data
 
 test_data = load_test_data()
@@ -157,7 +165,7 @@ with col_input:
 
     else:
         if not test_data:
-            st.error(f"File '{NAMA_FILE_DATA}' tidak ditemukan di folder app.")
+            st.error("File test.01.jsonl tidak ditemukan di folder app.")
         else:
             idx = st.selectbox(
                 "Pilih artikel dari dataset IndoSum:",
@@ -176,7 +184,7 @@ with col_input:
                 st.write(referensi_input)
 
     st.markdown("")
-    tombol = st.button("Ringkas Teks", use_container_width=True, type="primary")
+    tombol = st.button("Sumarisasi", use_container_width=True, type="primary")
 
 # ── OUTPUT ────────────────────────────────────────────────────────
 with col_output:
@@ -205,8 +213,9 @@ with col_output:
                         early_stopping=True,
                     )
                 ringkasan = tokenizer.decode(
-                    output_ids[0].tolist(),
-                    skip_special_tokens=True
+                    output_ids[0],
+                    skip_special_tokens=True,
+                    clean_up_tokenization_spaces=True
                 ).strip()
                 kategori = kategori_fix if kategori_fix else deteksi_kategori(artikel_input)
 
@@ -309,4 +318,4 @@ for i,(label,skor) in enumerate(SKOR_TRAINING.items()):
 st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
 st.markdown("---")
-st.caption("Peringkasan Teks Otomatis Artikel Berita Bahasa Indonesia | IndoBART-v2")
+st.caption("Tugas Akhir — Peringkasan Teks Otomatis Artikel Berita Bahasa Indonesia | IndoBART-v2 + IndoSUM")
