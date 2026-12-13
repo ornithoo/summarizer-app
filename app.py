@@ -88,37 +88,25 @@ def load_model(model_id):
     mdl.eval()
     return tok, mdl
 
-# ── Load data uji IndoSum dari file JSONL ─────────────────────────
+# ── Load data uji IndoSum dari file CSV ───────────────────────────
 @st.cache_data
 def load_test_data():
-    path = "indosum_test01.csv"
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "indosum_test01.csv")
     if not os.path.exists(path):
         return []
+    df = pd.read_csv(path)
+    df = df.dropna(subset=["article", "summary"])
     data = []
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            item = json.loads(line)
-            paragraphs = item.get("paragraphs", [])
-            if paragraphs and isinstance(paragraphs[0], list):
-                article = " ".join(" ".join(s) for p in paragraphs for s in p) \
-                          if isinstance(paragraphs[0][0], list) \
-                          else " ".join(" ".join(p) for p in paragraphs)
-            else:
-                article = " ".join(paragraphs)
-            summary_raw = item.get("summary", [])
-            summary = " ".join(summary_raw) if isinstance(summary_raw, list) else str(summary_raw)
-            if article.strip() and summary.strip():
-                data.append({
-                    "article":  article.strip(),
-                    "summary":  summary.strip(),
-                    "category": item.get("category", ""),
-                })
+    for _, r in df.iterrows():
+        article = str(r["article"]).strip()
+        summary = str(r["summary"]).strip()
+        if article and summary:
+            data.append({
+                "article":  article,
+                "summary":  summary,
+                "category": str(r["category"]),
+            })
     return data
-
-test_data = load_test_data()
 
 # ================================================================
 # SIDEBAR — Pilih Model
