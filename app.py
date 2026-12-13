@@ -108,6 +108,8 @@ def load_test_data():
             })
     return data
 
+test_data = load_test_data()
+
 # ================================================================
 # SIDEBAR — Pilih Model
 # ================================================================
@@ -153,7 +155,7 @@ with col_input:
 
     else:
         if not test_data:
-            st.error("File test.01.jsonl tidak ditemukan di folder app.")
+            st.error("File indosum_test01.csv tidak ditemukan di folder app.")
         else:
             idx = st.selectbox(
                 "Pilih artikel dari dataset IndoSum:",
