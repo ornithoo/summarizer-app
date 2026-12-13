@@ -4,6 +4,8 @@ from rouge_score import rouge_scorer
 import torch
 import json
 import os
+import re
+import inspect
 import plotly.graph_objects as go
 import pandas as pd
 
@@ -80,10 +82,116 @@ def deteksi_kategori(teks):
     best = max(skor, key=skor.get)
     return best if skor[best] > 0 else "Tajuk Utama"
 
+# ── Tokenizer IndoNLG (cadangan bila AutoTokenizer gagal) ─────────
+# Sama seperti di notebook: kelas IndoNLGTokenizer dari paket indobenchmark-toolkit
+# beserta penyesuaian agar cocok dengan versi transformers yang baru.
+_INDONLG_SIAP = {}
+
+def _siapkan_indonlg():
+    if "kelas" in _INDONLG_SIAP:
+        return _INDONLG_SIAP["kelas"]
+
+    import numpy as np
+    import transformers.utils as _tf_utils
+    import transformers.utils.generic as _tf_generic
+
+    if not hasattr(_tf_utils, "is_tf_available"):
+        _tf_utils.is_tf_available = lambda: False
+    if not hasattr(_tf_utils, "is_flax_available"):
+        _tf_utils.is_flax_available = lambda: False
+    if not hasattr(_tf_generic, "_is_torch"):
+        _tf_generic._is_torch = lambda x: isinstance(x, torch.Tensor)
+    if not hasattr(_tf_generic, "_is_torch_device"):
+        _tf_generic._is_torch_device = lambda x: isinstance(x, torch.device)
+    if not hasattr(_tf_generic, "_is_numpy"):
+        _tf_generic._is_numpy = lambda x: isinstance(x, np.ndarray)
+    if not hasattr(_tf_generic, "_is_tensorflow"):
+        _tf_generic._is_tensorflow = lambda x: False
+    if not hasattr(_tf_generic, "_is_jax"):
+        _tf_generic._is_jax = lambda x: False
+
+    from indobenchmark import IndoNLGTokenizer
+
+    def _bungkus_kwarg(func):
+        try:
+            allowed = set(inspect.signature(func).parameters.keys())
+        except (TypeError, ValueError):
+            return func
+        if "kwargs" in allowed:
+            return func
+        def _wrapper(self, *args, **kwargs):
+            filtered = {k: v for k, v in kwargs.items() if k in allowed}
+            return func(self, *args, **filtered)
+        return _wrapper
+
+    for nama in ["pad", "encode", "encode_plus", "batch_encode_plus",
+                 "_encode_plus", "_batch_encode_plus", "__call__", "prepare_for_model"]:
+        if hasattr(IndoNLGTokenizer, nama):
+            setattr(IndoNLGTokenizer, nama, _bungkus_kwarg(getattr(IndoNLGTokenizer, nama)))
+
+    if not getattr(IndoNLGTokenizer, "_compat_decode_patched", False):
+        _decode_asli = IndoNLGTokenizer.decode
+        _param_decode = list(inspect.signature(_decode_asli).parameters.keys())
+
+        def _decode_compat(self, *args, **kwargs):
+            if "token_ids" in kwargs and "token_ids" not in _param_decode:
+                args = (kwargs.pop("token_ids"),) + args
+            filtered = {k: v for k, v in kwargs.items() if k in set(_param_decode)}
+            return _decode_asli(self, *args, **filtered)
+
+        def _batch_decode_compat(self, sequences, skip_special_tokens=False, **kwargs):
+            return [self.decode(seq, skip_special_tokens=skip_special_tokens) for seq in sequences]
+
+        IndoNLGTokenizer.decode = _decode_compat
+        IndoNLGTokenizer.batch_decode = _batch_decode_compat
+        IndoNLGTokenizer._compat_decode_patched = True
+
+    if not getattr(IndoNLGTokenizer, "_safe_ctts_patched", False):
+        def _token_ke_teks(self, tokens):
+            hasil = []
+            for t in tokens:
+                if isinstance(t, str):
+                    hasil.append(t)
+                elif hasattr(t, "content"):
+                    hasil.append(t.content)
+                else:
+                    hasil.append(str(t))
+            return " ".join(hasil)
+
+        IndoNLGTokenizer.convert_tokens_to_string = _token_ke_teks
+        IndoNLGTokenizer._safe_ctts_patched = True
+
+    _INDONLG_SIAP["kelas"] = IndoNLGTokenizer
+    return IndoNLGTokenizer
+
+
+def _muat_tokenizer(model_id):
+    """Coba cara semula (AutoTokenizer). Bila gagal, pakai IndoNLGTokenizer seperti di notebook."""
+    try:
+        return AutoTokenizer.from_pretrained(model_id)
+    except Exception as e_auto:
+        try:
+            IndoNLGTokenizer = _siapkan_indonlg()
+        except Exception as e_impor:
+            raise RuntimeError(
+                f"AutoTokenizer gagal ({type(e_auto).__name__}: {str(e_auto)[:300]}). "
+                f"Paket indobenchmark-toolkit juga tidak dapat dipakai "
+                f"({type(e_impor).__name__}: {str(e_impor)[:200]}). "
+                f"Tambahkan 'indobenchmark-toolkit' dan 'sentencepiece' ke requirements.txt."
+            ) from e_impor
+        try:
+            tok = IndoNLGTokenizer.from_pretrained(model_id)
+        except Exception:
+            tok = IndoNLGTokenizer.from_pretrained("indobenchmark/indobart-v2")
+        if tok.pad_token is None:
+            tok.pad_token = tok.eos_token
+        return tok
+
+
 # ── Load model (cache agar tidak reload setiap klik) ─────────────
 @st.cache_resource(show_spinner=False)
 def load_model(model_id):
-    tok = AutoTokenizer.from_pretrained(model_id)
+    tok = _muat_tokenizer(model_id)
     mdl = AutoModelForSeq2SeqLM.from_pretrained(model_id, torch_dtype=torch.float32)
     mdl.eval()
     return tok, mdl
@@ -174,7 +282,7 @@ with col_input:
                 st.write(referensi_input)
 
     st.markdown("")
-    tombol = st.button("Sumarisasi", use_container_width=True, type="primary")
+    tombol = st.button("Ringkas", use_container_width=True, type="primary")
 
 # ── OUTPUT ────────────────────────────────────────────────────────
 with col_output:
@@ -184,30 +292,37 @@ with col_output:
         if not artikel_input.strip():
             st.warning("Masukkan artikel terlebih dahulu.")
         else:
-            with st.spinner("Memuat model dan meringkas artikel..."):
-                tokenizer, model = load_model(model_id)
-                inputs = tokenizer(
-                    artikel_input,
-                    max_length=512,
-                    truncation=True,
-                    return_tensors="pt"
-                )
-                with torch.no_grad():
-                    output_ids = model.generate(
-                        inputs["input_ids"],
-                        attention_mask=inputs["attention_mask"],
-                        max_new_tokens=85,
-                        num_beams=5,
-                        length_penalty=1.0,
-                        no_repeat_ngram_size=3,
-                        early_stopping=True,
+            try:
+                with st.spinner("Memuat model dan meringkas artikel..."):
+                    tokenizer, model = load_model(model_id)
+                    inputs = tokenizer(
+                        artikel_input,
+                        max_length=512,
+                        truncation=True,
+                        return_tensors="pt"
                     )
-                ringkasan = tokenizer.decode(
-                    output_ids[0],
-                    skip_special_tokens=True,
-                    clean_up_tokenization_spaces=True
-                ).strip()
-                kategori = kategori_fix if kategori_fix else deteksi_kategori(artikel_input)
+                    with torch.no_grad():
+                        output_ids = model.generate(
+                            inputs["input_ids"],
+                            attention_mask=inputs["attention_mask"],
+                            max_new_tokens=85,
+                            num_beams=5,
+                            length_penalty=1.0,
+                            no_repeat_ngram_size=3,
+                            early_stopping=True,
+                        )
+                    ringkasan = tokenizer.decode(
+                        output_ids[0],
+                        skip_special_tokens=True,
+                        clean_up_tokenization_spaces=True
+                    )
+                    for _sp in ["<s>", "</s>", "<pad>", "<unk>"]:
+                        ringkasan = ringkasan.replace(_sp, " ")
+                    ringkasan = re.sub(r"\s+", " ", ringkasan).strip()
+                    kategori = kategori_fix if kategori_fix else deteksi_kategori(artikel_input)
+            except Exception as e:
+                st.error(f"Gagal memuat model atau meringkas: {type(e).__name__}: {e}")
+                st.stop()
 
             # Tampilkan ringkasan
             st.markdown(f'<div class="badge">Kategori: {kategori}</div>', unsafe_allow_html=True)
