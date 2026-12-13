@@ -91,7 +91,7 @@ def load_model(model_id):
 # ── Load data uji IndoSum dari file JSONL ─────────────────────────
 @st.cache_data
 def load_test_data():
-    path = "test.01.jsonl"
+    path = "indosum_test01.csv"
     if not os.path.exists(path):
         return []
     data = []
