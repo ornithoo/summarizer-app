@@ -305,10 +305,10 @@ with col_output:
                         output_ids = model.generate(
                             inputs["input_ids"],
                             attention_mask=inputs["attention_mask"],
-                            max_new_tokens=85,
+                            max_new_tokens=256,
                             num_beams=5,
                             length_penalty=1.0,
-                            no_repeat_ngram_size=3,
+                            no_repeat_ngram_size=0,
                             early_stopping=True,
                         )
                     ringkasan = tokenizer.decode(
