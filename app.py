@@ -1,5 +1,5 @@
 import streamlit as st
-from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+from transformers import AutoModelForSeq2SeqLM
 from rouge_score import rouge_scorer
 import torch
 import json
@@ -82,9 +82,11 @@ def deteksi_kategori(teks):
     best = max(skor, key=skor.get)
     return best if skor[best] > 0 else "Tajuk Utama"
 
-# ── Tokenizer IndoNLG (cadangan bila AutoTokenizer gagal) ─────────
+# ── Tokenizer IndoNLG ─────────────────────────────────────────────
 # Sama seperti di notebook: kelas IndoNLGTokenizer dari paket indobenchmark-toolkit
 # beserta penyesuaian agar cocok dengan versi transformers yang baru.
+# Tokenizer ini menambahkan token awal <s> dan token akhir </s> pada artikel,
+# sama seperti saat pelatihan dan evaluasi.
 _INDONLG_SIAP = {}
 
 def _siapkan_indonlg():
@@ -166,26 +168,22 @@ def _siapkan_indonlg():
 
 
 def _muat_tokenizer(model_id):
-    """Coba cara semula (AutoTokenizer). Bila gagal, pakai IndoNLGTokenizer seperti di notebook."""
+    """Gunakan IndoNLGTokenizer seperti di notebook agar token awal <s> ikut ditambahkan."""
     try:
-        return AutoTokenizer.from_pretrained(model_id)
-    except Exception as e_auto:
-        try:
-            IndoNLGTokenizer = _siapkan_indonlg()
-        except Exception as e_impor:
-            raise RuntimeError(
-                f"AutoTokenizer gagal ({type(e_auto).__name__}: {str(e_auto)[:300]}). "
-                f"Paket indobenchmark-toolkit juga tidak dapat dipakai "
-                f"({type(e_impor).__name__}: {str(e_impor)[:200]}). "
-                f"Tambahkan 'indobenchmark-toolkit' dan 'sentencepiece' ke requirements.txt."
-            ) from e_impor
-        try:
-            tok = IndoNLGTokenizer.from_pretrained(model_id)
-        except Exception:
-            tok = IndoNLGTokenizer.from_pretrained("indobenchmark/indobart-v2")
-        if tok.pad_token is None:
-            tok.pad_token = tok.eos_token
-        return tok
+        IndoNLGTokenizer = _siapkan_indonlg()
+    except Exception as e_impor:
+        raise RuntimeError(
+            f"Paket indobenchmark-toolkit tidak dapat digunakan "
+            f"({type(e_impor).__name__}: {str(e_impor)[:200]}). "
+            f"Tambahkan 'indobenchmark-toolkit' dan 'sentencepiece' ke requirements.txt."
+        ) from e_impor
+    try:
+        tok = IndoNLGTokenizer.from_pretrained(model_id)
+    except Exception:
+        tok = IndoNLGTokenizer.from_pretrained("indobenchmark/indobart-v2")
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token
+    return tok
 
 
 # ── Load model (cache agar tidak reload setiap klik) ─────────────
@@ -309,7 +307,8 @@ with col_output:
                             num_beams=5,
                             length_penalty=1.0,
                             no_repeat_ngram_size=0,
-                            early_stopping=True,
+                            early_stopping=False,
+                            decoder_start_token_id=2,
                         )
                     ringkasan = tokenizer.decode(
                         output_ids[0],
@@ -320,6 +319,14 @@ with col_output:
                         ringkasan = ringkasan.replace(_sp, " ")
                     ringkasan = re.sub(r"\s+", " ", ringkasan).strip()
                     kategori = kategori_fix if kategori_fix else deteksi_kategori(artikel_input)
+                    try:
+                        _awal = tokenizer.convert_ids_to_tokens(inputs["input_ids"][0][:4].tolist())
+                        info_tokenizer = (
+                            type(tokenizer).__name__,
+                            [getattr(t, "content", str(t)) for t in _awal],
+                        )
+                    except Exception:
+                        info_tokenizer = None
             except Exception as e:
                 st.error(f"Gagal memuat model atau meringkas: {type(e).__name__}: {e}")
                 st.stop()
@@ -328,6 +335,11 @@ with col_output:
             st.markdown(f'<div class="badge">Kategori: {kategori}</div>', unsafe_allow_html=True)
             st.markdown(f'<div class="kotak-hasil">{ringkasan}</div>', unsafe_allow_html=True)
             st.markdown("")
+
+            if info_tokenizer:
+                with st.expander("Info teknis"):
+                    st.write("Tokenizer:", info_tokenizer[0])
+                    st.write("Empat token pertama masukan:", info_tokenizer[1])
 
             # Statistik
             jml_art  = len(artikel_input.split())
