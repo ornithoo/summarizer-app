@@ -194,6 +194,25 @@ def load_model(model_id):
     mdl.eval()
     return tok, mdl
 
+# ── Bentuk masukan model persis seperti saat pelatihan ─────────────
+# Saat pelatihan dan evaluasi di notebook, artikel berbentuk: <s> + token artikel + </s>
+# (maksimum 512 token). Versi library yang berbeda dapat tidak menambahkan <s> dan </s>
+# secara otomatis. Bila <s> hilang, kata pertama artikel menempati posisi <s> dan
+# cenderung diabaikan model. Karena itu kedua token ditambahkan secara eksplisit di sini.
+def siapkan_masukan(tokenizer, teks, max_length=512):
+    ids = tokenizer(teks, add_special_tokens=False)["input_ids"]
+    ids = list(ids)
+    bos, eos = tokenizer.bos_token_id, tokenizer.eos_token_id
+    while ids and ids[0] == bos:
+        ids = ids[1:]
+    while ids and ids[-1] == eos:
+        ids = ids[:-1]
+    ids = [bos] + ids[: max_length - 2] + [eos]
+    input_ids = torch.tensor([ids], dtype=torch.long)
+    attention_mask = torch.ones_like(input_ids)
+    return input_ids, attention_mask
+
+
 # ── Load data uji IndoSum dari file CSV ───────────────────────────
 @st.cache_data
 def load_test_data():
@@ -293,16 +312,11 @@ with col_output:
             try:
                 with st.spinner("Memuat model dan meringkas artikel..."):
                     tokenizer, model = load_model(model_id)
-                    inputs = tokenizer(
-                        artikel_input,
-                        max_length=512,
-                        truncation=True,
-                        return_tensors="pt"
-                    )
+                    input_ids, attention_mask = siapkan_masukan(tokenizer, artikel_input)
                     with torch.no_grad():
                         output_ids = model.generate(
-                            inputs["input_ids"],
-                            attention_mask=inputs["attention_mask"],
+                            input_ids,
+                            attention_mask=attention_mask,
                             max_new_tokens=256,
                             num_beams=5,
                             length_penalty=1.0,
@@ -320,10 +334,11 @@ with col_output:
                     ringkasan = re.sub(r"\s+", " ", ringkasan).strip()
                     kategori = kategori_fix if kategori_fix else deteksi_kategori(artikel_input)
                     try:
-                        _awal = tokenizer.convert_ids_to_tokens(inputs["input_ids"][0][:4].tolist())
+                        _awal = tokenizer.convert_ids_to_tokens(input_ids[0][:4].tolist())
                         info_tokenizer = (
                             type(tokenizer).__name__,
                             [getattr(t, "content", str(t)) for t in _awal],
+                            int(input_ids.shape[1]),
                         )
                     except Exception:
                         info_tokenizer = None
@@ -340,6 +355,7 @@ with col_output:
                 with st.expander("Info teknis"):
                     st.write("Tokenizer:", info_tokenizer[0])
                     st.write("Empat token pertama masukan:", info_tokenizer[1])
+                    st.write("Jumlah token masukan:", info_tokenizer[2])
 
             # Statistik
             jml_art  = len(artikel_input.split())
